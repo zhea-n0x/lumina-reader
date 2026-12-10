@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lumina OLED Reader</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    background-color: #000000;
+    color: #B5B2AA;
+    font-family: Georgia, "Times New Roman", serif;
+    user-select: none;
+  }
+  #app {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Software Dimmer & Blue Light Filter Overlays */
+  #dimmer-overlay, #warm-overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 900;
+  }
+  #dimmer-overlay {
+    background: #000000;
+    opacity: 0;
+  }
+  #warm-overlay {
+    background: #ff7b00;
+    mix-blend-mode: multiply;
+    opacity: 0;
+  }
+
+  /* Top Toolbar */
+  #top-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 500;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    background: #0A0A0A;
+    border-bottom: 1px solid #1E1E1E;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  }
+  #top-bar.hidden-hud {
+    transform: translateY(-105%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .bar-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn {
+    background: #161616;
+    color: inherit;
+    border: 1px solid #2A2A2A;
+    border-radius: 8px;
+    padding: 7px 11px;
+    font-size: 13px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .btn:active {
+    opacity: 0.75;
+  }
+  .btn-accent {
+    border-color: #D49B54;
+    color: #D49B54;
+  }
+  #book-title-bar {
+    flex: 1;
+    min-width: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  /* Main Reading Viewport */
+  #reader-stage {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Reflowable Paginated Text Container */
+  #text-viewport {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    padding: 58px 24px 92px 24px;
+    position: relative;
+  }
+  #paginated-columns {
+    height: 100%;
+    column-fill: auto;
+    column-gap: 48px;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    font-size: 19px;
+    line-height: 1.72;
+    text-align: justify;
+    word-wrap: break-word;
+  }
+  #paginated-columns h1, #paginated-columns h2, #paginated-columns h3 {
+    margin: 0.6em 0 0.45em 0;
+    line-height: 1.3;
+    text-align: left;
+  }
+  #paginated-columns p {
+    margin-bottom: 0.85em;
+  }
+
+  /* Original PDF / Scanned Image Canvas Container */
+  #pdf-canvas-stage {
+    display: none;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    padding: 58px 10px 96px 10px;
+    align-items: center;
+    justify-content: center;
+  }
+  #pdf-canvas-stage.active {
+    display: flex;
+  }
+  #pdf-render-target {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 4px;
+    transform-origin: top center;
+  }
+  .oled-invert-dark {
+    filter: invert(0.94) hue-rotate(180deg) contrast(0.95);
+  }
+  .oled-invert-amber {
+    filter: invert(0.94) hue-rotate(180deg) sepia(0.88) saturate(1.45) brightness(0.86);
+  }
+
+  /* Tap Zones */
+  #tap-left, #tap-center, #tap-right {
+    position: fixed;
+    top: 52px;
+    bottom: 86px;
+    z-index: 200;
+  }
+  #tap-left { left: 0; width: 26%; }
+  #tap-center { left: 26%; width: 48%; }
+  #tap-right { right: 0; width: 26%; }
+
+  /* Subtle Footer Progress */
+  #mini-footer {
+    position: fixed;
+    bottom: 6px;
+    left: 18px;
+    right: 18px;
+    z-index: 150;
+    display: flex;
+    justify-content: space-between;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 11px;
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  /* Bottom Bar with Direct Mode Switcher */
+  #bottom-bar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 500;
+    background: #0A0A0A;
+    border-top: 1px solid #1E1E1E;
+    padding: 8px 12px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  }
+  #bottom-bar.hidden-hud {
+    transform: translateY(105%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .mode-pills {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mode-pills::-webkit-scrollbar { display: none; }
+  .mode-pill {
+    flex: 1;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid #2A2A2A;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .nav-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px;
+  }
+  #page-slider {
+    flex: 1;
+    accent-color: #D49B54;
+  }
+
+  /* Modal / Drawer Panels (Aa Settings & Library) */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 700;
+    background: rgba(0, 0, 0, 0.84);
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .modal-backdrop.open {
+    display: flex;
+  }
+  .sheet {
+    width: 100%;
+    max-width: 560px;
+    max-height: 86dvh;
+    overflow-y: auto;
+    background: #0F0F0F;
+    color: #E2DFD7;
+    border-top: 1px solid #2A2A2A;
+    border-radius: 18px 18px 0 0;
+    padding: 18px 18px 26px 18px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .sheet-title {
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .control-group {
+    margin-bottom: 14px;
+  }
+  .control-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #A09D95;
+    margin-bottom: 6px;
+  }
+  .control-row {
+    display: flex;
+    gap: 8px;
+  }
+  .control-row .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: #D49B54;
+  }
+
+  /* Dropzone & Library List */
+  #drop-zone {
+    border: 1.5px dashed #3A3A3A;
+    border-radius: 12px;
+    padding: 16px;
+    text-align: center;
+    margin-bottom: 14px;
+    background: #141414;
+  }
+  .book-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 12px;
+    border: 1px solid #242424;
+    border-radius: 10px;
+    background: #141414;
+    margin-bottom: 8px;
+  }
+  .book-meta {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+  }
+  .book-name {
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .book-sub {
+    font-size: 11.5px;
+    color: #8E8B84;
+    margin-top: 2px;
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 950;
+    background: #1C1C1C;
+    color: #F2EFE9;
+    border: 1px solid #383838;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12.5px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+    white-space: nowrap;
+    max-width: 90vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #toast.show {
+    opacity: 1;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Optical Comfort Overlays -->
+  <div id="dimmer-overlay"></div>
+  <div id="warm-overlay"></div>
+  <div id="toast"></div>
+
+  <!-- Top Toolbar -->
+  <header id="top-bar">
+    <div class="bar-group">
+      <button class="btn" id="btn-open-library">Pustaka</button>
+      <button class="btn btn-accent" id="btn-quick-browse">+ Buka File</button>
+    </div>
+    <div id="book-title-bar">Panduan OLED Reader</div>
+    <div class="bar-group">
+      <button class="btn" id="btn-pdf-mode" style="display:none;">Halaman Asli</button>
+      <button class="btn" id="btn-ocr" style="display:none;">OCR Teks</button>
+      <button class="btn" id="btn-open-aa">Aa</button>
+    </div>
+  </header>
+
+  <!-- Main Reader Area -->
+  <main id="reader-stage">
+    <div id="text-viewport">
+      <div id="paginated-columns"></div>
+    </div>
+
+    <div id="pdf-canvas-stage">
+      <canvas id="pdf-render-target"></canvas>
+    </div>
+
+    <!-- Tap Zones -->
+    <div id="tap-left" title="Halaman Sebelumnya"></div>
+    <div id="tap-center" title="Tampilkan / Sembunyikan Menu"></div>
+    <div id="tap-right" title="Halaman Berikutnya"></div>
+  </main>
+
+  <!-- Subtle Always-On Reading Footer -->
+  <div id="mini-footer">
+    <span id="footer-book-name">Panduan OLED Reader</span>
+    <span id="footer-progress">Hal 1 / 1 • 100%</span>
+  </div>
+
+  <!-- Bottom Control Bar with Direct OLED Mode Switcher -->
+  <footer id="bottom-bar">
+    <div class="mode-pills" id="quick-mode-pills">
+      <button class="mode-pill" data-theme="oled-black" style="background:#000000;color:#B5B2AA;">OLED Hitam</button>
+      <button class="mode-pill" data-theme="night-amber" style="background:#000000;color:#D49B54;">Night Amber</button>
+      <button class="mode-pill" data-theme="kindle-paper" style="background:#F4ECD8;color:#2B261E;">Kindle Paper</button>
+      <button class="mode-pill" data-theme="soft-charcoal" style="background:#121212;color:#C8C5BE;">Soft Charcoal</button>
+    </div>
+    <div class="nav-row">
+      <button class="btn" id="btn-prev-page" style="padding:5px 10px;">◀</button>
+      <input type="range" id="page-slider" min="1" max="1" value="1">
+      <span id="slider-label" style="min-width:68px;text-align:right;">1 / 1</span>
+      <button class="btn" id="btn-next-page" style="padding:5px 10px;">▶</button>
+      <button class="btn" id="btn-pdf-zoom" style="display:none;padding:5px 9px;">100%</button>
+    </div>
+  </footer>
+
+  <!-- Hidden File Inputs -->
+  <input type="file" id="file-input-typed" accept=".pdf,.epub,.txt,.md,application/pdf,application/epub+zip,text/plain" multiple style="display:none;">
+  <input type="file" id="file-input-any" multiple style="display:none;">
+
+  <!-- Aa Display & OLED Comfort Settings Sheet -->
+  <div class="modal-backdrop" id="modal-aa">
+    <div class="sheet">
+      <div class="sheet-header">
+        <span class="sheet-title">Tampilan & Kenyamanan OLED</span>
+        <button class="btn" id="btn-close-aa">Tutup</button>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Mode Layar OLED</span></div>
+        <div class="mode-pills">
+          <button class="mode-pill" data-theme="oled-black" style="background:#000000;color:#B5B2AA;">OLED Hitam</button>
+          <button class="mode-pill" data-theme="night-amber" style="background:#000000;color:#D49B54;">Night Amber</button>
+          <button class="mode-pill" data-theme="kindle-paper" style="background:#F4ECD8;color:#2B261E;">Kindle Paper</button>
+          <button class="mode-pill" data-theme="soft-charcoal" style="background:#121212;color:#C8C5BE;">Soft Charcoal</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Redup Perangkat Lunak (Anti-PWM)</span><span id="val-dimmer">0%</span></div>
+        <input type="range" id="slider-dimmer" min="0" max="75" value="0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Filter Cahaya Biru (Hangat)</span><span id="val-warm">0%</span></div>
+        <input type="range" id="slider-warm" min="0" max="70" value="0">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Ukuran Huruf</span><span id="val-fontsize">19px</span></div>
+        <div class="control-row">
+          <button class="btn" id="btn-font-dec">A-</button>
+          <button class="btn" id="btn-font-inc">A+</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Spasi Baris</span><span id="val-lineheight">1.72</span></div>
+        <div class="control-row">
+          <button class="btn" id="btn-lh-dec">Rapat</button>
+          <button class="btn" id="btn-lh-inc">Lega</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Jenis Huruf</span></div>
+        <div class="control-row">
+          <button class="btn font-choice" data-font="Georgia, 'Times New Roman', serif">Serif (Bookerly)</button>
+          <button class="btn font-choice" data-font="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">Sans-Serif</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Library & Browse File Sheet -->
+  <div class="modal-backdrop" id="modal-library">
+    <div class="sheet">
+      <div class="sheet-header">
+        <span class="sheet-title">Pustaka & Jelajahi File</span>
+        <button class="btn" id="btn-close-library">Tutup</button>
+      </div>
+
+      <div id="drop-zone">
+        <p style="font-size:13.5px;font-weight:600;margin-bottom:4px;">Buka File Buku atau PDF dari HP</p>
+        <p style="font-size:11.5px;color:#9A978F;margin-bottom:12px;">Mendukung .PDF (teks & hasil scan), .EPUB, .TXT, dan .MD</p>
+        <div class="control-row">
+          <button class="btn btn-accent" id="btn-browse-typed">Browse File (.PDF / .EPUB)</button>
+          <button class="btn" id="btn-browse-any">Semua File (*.*)</button>
+        </div>
+      </div>
+
+      <div class="control-label"><span>Koleksi Tersimpan Luring</span></div>
+      <div id="library-list"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const THEMES = {
+    'oled-black': {
+      bg: '#000000',
+      text: '#B5B2AA',
+      barBg: '#080808',
+      border: '#1E1E1E',
+      accent: '#D49B54',
+      meta: '#000000',
+      pdfFilter: 'oled-invert-dark'
+    },
+    'night-amber': {
+      bg: '#000000',
+      text: '#D49B54',
+      barBg: '#080604',
+      border: '#241B10',
+      accent: '#E5A95C',
+      meta: '#000000',
+      pdfFilter: 'oled-invert-amber'
+    },
+    'kindle-paper': {
+      bg: '#F4ECD8',
+      text: '#2B261E',
+      barBg: '#EAE0C8',
+      border: '#D5C9AE',
+      accent: '#8B5A2B',
+      meta: '#F4ECD8',
+      pdfFilter: ''
+    },
+    'soft-charcoal': {
+      bg: '#121212',
+      text: '#C8C5BE',
+      barBg: '#1A1A1A',
+      border: '#2C2C2C',
+      accent: '#D49B54',
+      meta: '#121212',
+      pdfFilter: 'oled-invert-dark'
+    }
+  };
+
+  const DEFAULT_BOOK = {
+    id: 'guide-oled-1',
+    title: 'Panduan OLED Reader (Pixel 9 Pro)',
+    format: 'GUIDE',
+    html: `
+      <h2>Selamat Datang di Lumina OLED Reader</h2>
+      <p>Aplikasi ini dirancang khusus untuk menghadirkan pengalaman membaca ala Kindle E-Ink di layar OLED Google Pixel 9 Pro tanpa membuat mata cepat lelah.</p>
+      <h3>1. Mengapa Warna Teks Tidak Putih Murni?</h3>
+      <p>Pada mode <b>OLED Hitam</b>, latar belakang menggunakan hitam murni (#000000) untuk mematikan piksel sepenuhnya, sementara huruf menggunakan warna gading hangat (#B5B2AA). Kontras yang diredam ini mencegah efek pendaran huruf (<i>halation</i>) saat membaca di ruang gelap.</p>
+      <h3>2. Mode Night Amber & Anti-PWM</h3>
+      <p>Gunakan tombol mode di bilah bawah untuk beralih cepat ke <b>Night Amber</b> (nol cahaya biru untuk bacaan sebelum tidur). Anda juga dapat membuka menu <b>Aa</b> dan menggeser <b>Redup Perangkat Lunak (Anti-PWM)</b> agar layar tetap redup tanpa menurunkan kecerahan fisik panel ke level PWM rendah.</p>
+      <h3>3. Membuka PDF Teks, PDF Scan, & EPUB</h3>
+      <p>Ketuk tombol <b>+ Buka File</b> di pojok kiri atas untuk memilih file <b>.pdf</b>, <b>.epub</b>, <b>.txt</b>, atau <b>.md</b>. Jika file PDF berupa hasil pemindaian gambar (<i>scan</i>), aplikasi otomatis menampilkannya dalam mode <b>Halaman Asli</b> dengan inversi gelap OLED serta menyediakan tombol <b>OCR Teks</b>.</p>
+      <h3>4. Navigasi Layar Sentuh</h3>
+      <p>Ketuk <b>sisi kanan layar</b> untuk halaman berikutnya, ketuk <b>sisi kiri layar</b> untuk kembali, dan ketuk <b>bagian tengah layar</b> untuk menyembunyikan atau menampilkan bilah kontrol.</p>
+    `,
+    page: 0
+  };
+
+  const state = {
+    settings: {
+      theme: 'oled-black',
+      dimmer: 0,
+      warm: 0,
+      fontSize: 19,
+      lineHeight: 1.72,
+      fontFamily: "Georgia, 'Times New Roman', serif"
+    },
+    hudVisible: true,
+    books: [DEFAULT_BOOK],
+    activeBook: DEFAULT_BOOK,
+    currentPage: 0,
+    totalPages: 1,
+    stepWidth: 0,
+    pdfMode: 'reflow', // 'reflow' | 'canvas'
+    pdfDoc: null,
+    pdfRawBytes: null,
+    pdfPageNum: 1,
+    pdfTotalPages: 1,
+    pdfZoom: 1.0
+  };
+
+  const el = {
+    app: document.getElementById('app'),
+    dimmer: document.getElementById('dimmer-overlay'),
+    warm: document.getElementById('warm-overlay'),
+    topBar: document.getElementById('top-bar'),
+    bottomBar: document.getElementById('bottom-bar'),
+    titleBar: document.getElementById('book-title-bar'),
+    textViewport: document.getElementById('text-viewport'),
+    columns: document.getElementById('paginated-columns'),
+    pdfStage: document.getElementById('pdf-canvas-stage'),
+    pdfCanvas: document.getElementById('pdf-render-target'),
+    footerName: document.getElementById('footer-book-name'),
+    footerProg: document.getElementById('footer-progress'),
+    pageSlider: document.getElementById('page-slider'),
+    sliderLabel: document.getElementById('slider-label'),
+    btnPdfMode: document.getElementById('btn-pdf-mode'),
+    btnOcr: document.getElementById('btn-ocr'),
+    btnPdfZoom: document.getElementById('btn-pdf-zoom'),
+    modalAa: document.getElementById('modal-aa'),
+    modalLib: document.getElementById('modal-library'),
+    libraryList: document.getElementById('library-list'),
+    toast: document.getElementById('toast')
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2800);
+  }
+
+  // Safe localStorage helpers
+  function loadSavedSettings() {
+    try {
+      const raw = localStorage.getItem('lumina_oled_settings_v1');
+      if (raw) Object.assign(state.settings, JSON.parse(raw));
+    } catch (e) {}
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem('lumina_oled_settings_v1', JSON.stringify(state.settings));
+    } catch (e) {}
+  }
+
+  // IndexedDB Storage for Offline Books
+  const DB_NAME = 'LuminaOLED_LibraryDB';
+  const STORE_NAME = 'books';
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject('No IDB');
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function saveBookToDB(bookRecord) {
+    try {
+      const db = await openDB();
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(bookRecord);
+    } catch (e) {}
+  }
+  async function loadBooksFromDB() {
+    try {
+      const db = await openDB();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+  async function deleteBookFromDB(id) {
+    try {
+      const db = await openDB();
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+    } catch (e) {}
+  }
+
+  // Apply Theme & Typography
+  function applyVisualSettings() {
+    const t = THEMES[state.settings.theme] || THEMES['oled-black'];
+    document.body.style.backgroundColor = t.bg;
+    document.body.style.color = t.text;
+    el.app.style.backgroundColor = t.bg;
+    el.app.style.color = t.text;
+    el.topBar.style.backgroundColor = t.barBg;
+    el.topBar.style.borderColor = t.border;
+    el.bottomBar.style.backgroundColor = t.barBg;
+    el.bottomBar.style.borderColor = t.border;
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', t.meta);
+
+    el.dimmer.style.opacity = (state.settings.dimmer / 100).toFixed(2);
+    el.warm.style.opacity = (state.settings.warm / 100).toFixed(2);
+
+    el.columns.style.fontSize = state.settings.fontSize + 'px';
+    el.columns.style.lineHeight = String(state.settings.lineHeight);
+    el.columns.style.fontFamily = state.settings.fontFamily;
+
+    // Highlight active mode pill
+    document.querySelectorAll('.mode-pill').forEach(pill => {
+      const isMatch = pill.getAttribute('data-theme') === state.settings.theme;
+      pill.style.borderColor = isMatch ? t.accent : '#2A2A2A';
+      pill.style.boxShadow = isMatch ? `0 0 0 1px ${t.accent}` : 'none';
+    });
+
+    // Update PDF canvas OLED filter
+    el.pdfCanvas.className = t.pdfFilter;
+
+    // Update labels in Aa modal
+    document.getElementById('val-dimmer').textContent = state.settings.dimmer + '%';
+    document.getElementById('slider-dimmer').value = state.settings.dimmer;
+    document.getElementById('val-warm').textContent = state.settings.warm + '%';
+    document.getElementById('slider-warm').value = state.settings.warm;
+    document.getElementById('val-fontsize').textContent = state.settings.fontSize + 'px';
+    document.getElementById('val-lineheight').textContent = state.settings.lineHeight.toFixed(2);
+
+    if (state.pdfMode === 'reflow') {
+      recalculatePagination();
+    }
+  }
+
+  function recalculatePagination() {
+    const viewportWidth = el.textViewport.clientWidth;
+    const style = window.getComputedStyle(el.textViewport);
+    const padL = parseFloat(style.paddingLeft) || 24;
+    const padR = parseFloat(style.paddingRight) || 24;
+    const innerWidth = Math.max(120, viewportWidth - padL - padR);
+    const gap = 48;
+
+    el.columns.style.columnWidth = innerWidth + 'px';
+    el.columns.style.columnGap = gap + 'px';
+    state.stepWidth = innerWidth + gap;
+
+    const scrollW = el.columns.scrollWidth;
+    state.totalPages = Math.max(1, Math.round((scrollW + gap) / state.stepWidth));
+    if (state.currentPage >= state.totalPages) {
+      state.currentPage = state.totalPages - 1;
+    }
+    goToReflowPage(state.currentPage, false);
+  }
+
+  function goToReflowPage(pageIdx, animate = true) {
+    state.currentPage = Math.max(0, Math.min(state.totalPages - 1, pageIdx));
+    el.columns.style.transition = animate ? 'transform 0.2s ease-out' : 'none';
+    el.columns.style.transform = `translateX(-${state.currentPage * state.stepWidth}px)`;
+
+    const cur = state.currentPage + 1;
+    const tot = state.totalPages;
+    const pct = Math.round((cur / tot) * 100);
+    el.pageSlider.min = 1;
+    el.pageSlider.max = tot;
+    el.pageSlider.value = cur;
+    el.sliderLabel.textContent = `${cur} / ${tot}`;
+    el.footerProg.textContent = `Hal ${cur} / ${tot} • ${pct}%`;
+
+    if (state.activeBook) {
+      state.activeBook.page = state.currentPage;
+      saveBookToDB(state.activeBook);
+    }
+  }
+
+  // Dynamic Script Loader for PDF.js and Tesseract.js
+  let pdfjsPromise = null;
+  function ensurePdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (pdfjsPromise) return pdfjsPromise;
+    pdfjsPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+      s.onload = () => {
+        if (window.pdfjsLib) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+            'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+          resolve(window.pdfjsLib);
+        } else {
+          reject(new Error('PDF.js unavailable'));
+        }
+      };
+      s.onerror = () => reject(new Error('Failed loading PDF.js'));
+      document.head.appendChild(s);
+    });
+    return pdfjsPromise;
+  }
+
+  let tesseractPromise = null;
+  function ensureTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (tesseractPromise) return tesseractPromise;
+    tesseractPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject();
+      s.onerror = () => reject();
+      document.head.appendChild(s);
+    });
+    return tesseractPromise;
+  }
+
+  // Render PDF Canvas Page (for Scanned / Original PDF mode)
+  async function renderPdfCanvasPage(pageNum) {
+    if (!state.pdfDoc) return;
+    state.pdfPageNum = Math.max(1, Math.min(state.pdfTotalPages, pageNum));
+    const page = await state.pdfDoc.getPage(state.pdfPageNum);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const containerW = Math.max(260, el.pdfStage.clientWidth - 20);
+    const fitScale = (containerW / baseViewport.width) * state.pdfZoom;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const viewport = page.getViewport({ scale: fitScale * dpr });
+
+    const canvas = el.pdfCanvas;
+    const ctx = canvas.getContext('2d');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    canvas.style.width = (viewport.width / dpr) + 'px';
+    canvas.style.height = (viewport.height / dpr) + 'px';
+
+    await page.render({ canvasContext: ctx, viewport }).promise;
+
+    const pct = Math.round((state.pdfPageNum / state.pdfTotalPages) * 100);
+    el.pageSlider.min = 1;
+    el.pageSlider.max = state.pdfTotalPages;
+    el.pageSlider.value = state.pdfPageNum;
+    el.sliderLabel.textContent = `${state.pdfPageNum} / ${state.pdfTotalPages}`;
+    el.footerProg.textContent = `Hal PDF ${state.pdfPageNum} / ${state.pdfTotalPages} • ${pct}%`;
+  }
+
+  function switchReaderDisplayMode(mode) {
+    state.pdfMode = mode;
+    if (mode === 'canvas' && state.pdfDoc) {
+      el.textViewport.style.display = 'none';
+      el.pdfStage.classList.add('active');
+      el.btnPdfMode.textContent = 'Mode Teks';
+      el.btnOcr.style.display = 'inline-flex';
+      el.btnPdfZoom.style.display = 'inline-flex';
+      renderPdfCanvasPage(state.pdfPageNum);
+    } else {
+      state.pdfMode = 'reflow';
+      el.pdfStage.classList.remove('active');
+      el.textViewport.style.display = 'block';
+      el.btnPdfMode.textContent = 'Halaman Asli';
+      el.btnOcr.style.display = 'none';
+      el.btnPdfZoom.style.display = 'none';
+      recalculatePagination();
+    }
+  }
+
+  // Offline Fallback PDF Text Extractor (when offline without PDF.js)
+  async function extractPdfFallbackOffline(uint8) {
+    const rawStr = new TextDecoder('latin1').decode(uint8);
+    const chunks = [];
+    const streamRegex = /stream?
+([\s\S]*?)?
+endstream/g;
+    let match;
+    while ((match = streamRegex.exec(rawStr)) !== null) {
+      const streamBody = match[1];
+      const bytes = new Uint8Array(streamBody.length);
+      for (let i = 0; i < streamBody.length; i++) bytes[i] = streamBody.charCodeAt(i) & 0xff;
+      let decoded = streamBody;
+      if (typeof DecompressionStream !== 'undefined') {
+        try {
+          const ds = new DecompressionStream('deflate');
+          const writer = ds.writable.getWriter();
+          writer.write(bytes);
+          writer.close();
+          const out = await new Response(ds.readable).arrayBuffer();
+          decoded = new TextDecoder('latin1').decode(out);
+        } catch (e) {}
+      }
+      const tjMatches = decoded.match(/\(([^()\]*(?:\.[^()\]*)*)\)\s*Tj/g);
+      if (tjMatches) {
+        const line = tjMatches
+          .map(m => m.replace(/^\(|\)\s*Tj$/g, '').replace(/\([()\])/g, '$1'))
+          .join(' ');
+        if (line.trim().length > 2) chunks.push(line.trim());
+      }
+    }
+    return chunks.join('
+
+');
+  }
+
+  // Open PDF File (Supports both Text PDF & Scanned Image PDF)
+  async function processPdfBuffer(title, arrayBuffer) {
+    showToast('Memuat file PDF...');
+    const uint8 = new Uint8Array(arrayBuffer);
+    state.pdfRawBytes = arrayBuffer;
+    state.pdfDoc = null;
+    state.pdfZoom = 1.0;
+    el.btnPdfZoom.textContent = '100%';
+
+    let extractedHtml = '';
+    let hasText = false;
+
+    try {
+      const pdfjs = await ensurePdfJs();
+      const loadingTask = pdfjs.getDocument({ data: uint8 });
+      const pdfDoc = await loadingTask.promise;
+      state.pdfDoc = pdfDoc;
+      state.pdfTotalPages = pdfDoc.numPages;
+      state.pdfPageNum = 1;
+
+      const maxScanPages = Math.min(pdfDoc.numPages, 120);
+      const paragraphs = [];
+      let totalChars = 0;
+
+      for (let p = 1; p <= maxScanPages; p++) {
+        const page = await pdfDoc.getPage(p);
+        const content = await page.getTextContent();
+        const pageText = content.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim();
+        totalChars += pageText.length;
+        if (pageText.length > 0) {
+          paragraphs.push(`<p>${escapeHtml(pageText)}</p>`);
+        }
+      }
+
+      if (totalChars > 40) {
+        hasText = true;
+        extractedHtml = `<h2>${escapeHtml(title)}</h2>` + paragraphs.join('');
+      } else {
+        extractedHtml = `<h2>${escapeHtml(title)}</h2><p>PDF ini terdeteksi sebagai hasil pemindaian gambar (<i>scan</i>). Menampilkan halaman asli dengan mode gelap ramah OLED.</p>`;
+      }
+
+      const bookObj = {
+        id: 'book-' + Date.now(),
+        title,
+        format: hasText ? 'PDF' : 'PDF SCAN',
+        html: extractedHtml,
+        pdfData: arrayBuffer,
+        page: 0
+      };
+      await saveBookToDB(bookObj);
+      state.books.unshift(bookObj);
+      loadBookIntoReader(bookObj, !hasText);
+      if (!hasText) {
+        showToast('PDF Scan terdeteksi: Mode Halaman Asli OLED aktif');
+      } else {
+        showToast('PDF berhasil dibuka');
+      }
+    } catch (err) {
+      // Offline fallback without PDF.js
+      const fallbackText = await extractPdfFallbackOffline(uint8);
+      const html = fallbackText.trim().length > 20
+        ? `<h2>${escapeHtml(title)}</h2>` + fallbackText.split(/
+{2,}/).map(p => `<p>${escapeHtml(p)}</p>`).join('')
+        : `<h2>${escapeHtml(title)}</h2><p>PDF ini terenkripsi atau berupa hasil scan gambar. Hubungkan internet sekali untuk memuat mesin render kanvas PDF & OCR.</p>`;
+
+      const bookObj = {
+        id: 'book-' + Date.now(),
+        title,
+        format: 'PDF',
+        html,
+        pdfData: arrayBuffer,
+        page: 0
+      };
+      await saveBookToDB(bookObj);
+      state.books.unshift(bookObj);
+      loadBookIntoReader(bookObj, false);
+    }
+  }
+
+  // Minimal Native ZIP/EPUB Reader (No External Library Needed)
+  async function extractEpubHtml(arrayBuffer, title) {
+    const view = new DataView(arrayBuffer);
+    const bytes = new Uint8Array(arrayBuffer);
+    const entries = {};
+    let offset = 0;
+
+    while (offset + 30 < bytes.length) {
+      const sig = view.getUint32(offset, true);
+      if (sig !== 0x04034b50) break;
+      const compression = view.getUint16(offset + 8, true);
+      const compSize = view.getUint32(offset + 18, true);
+      const nameLen = view.getUint16(offset + 26, true);
+      const extraLen = view.getUint16(offset + 28, true);
+      const nameBytes = bytes.slice(offset + 30, offset + 30 + nameLen);
+      const fileName = new TextDecoder('utf-8').decode(nameBytes);
+      const dataStart = offset + 30 + nameLen + extraLen;
+      const compData = bytes.slice(dataStart, dataStart + compSize);
+      offset = dataStart + compSize;
+
+      if (/\.(xhtml|html|htm)$/i.test(fileName)) {
+        try {
+          let rawHtml = '';
+          if (compression === 0) {
+            rawHtml = new TextDecoder('utf-8').decode(compData);
+          } else if (compression === 8 && typeof DecompressionStream !== 'undefined') {
+            const ds = new DecompressionStream('deflate-raw');
+            const writer = ds.writable.getWriter();
+            writer.write(compData);
+            writer.close();
+            const out = await new Response(ds.readable).arrayBuffer();
+            rawHtml = new TextDecoder('utf-8').decode(out);
+          }
+          if (rawHtml) entries[fileName] = rawHtml;
+        } catch (e) {}
+      }
+    }
+
+    const sortedKeys = Object.keys(entries).sort();
+    if (sortedKeys.length === 0) {
+      return `<h2>${escapeHtml(title)}</h2><p>Isi EPUB tidak dapat diekstrak atau dilindungi DRM.</p>`;
+    }
+
+    const parser = new DOMParser();
+    const parts = [`<h2>${escapeHtml(title)}</h2>`];
+    for (const key of sortedKeys) {
+      const doc = parser.parseFromString(entries[key], 'text/html');
+      const bodyText = doc.body ? doc.body.innerHTML : '';
+      if (bodyText.trim()) parts.push(bodyText);
+    }
+    return parts.join('<hr style="border:none;border-top:1px solid #222;margin:1.5em 0;">');
+  }
+
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  async function handleFiles(fileList) {
+    if (!fileList || fileList.length === 0) return;
+    el.modalLib.classList.remove('open');
+
+    for (const file of Array.from(fileList)) {
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, '');
+      const buf = await file.arrayBuffer();
+      const head = new Uint8Array(buf.slice(0, 5));
+      const headStr = String.fromCharCode(...head);
+
+      if (/\.pdf$/i.test(file.name) || headStr === '%PDF-') {
+        await processPdfBuffer(cleanTitle, buf);
+      } else if (/\.epub$/i.test(file.name) || (head[0] === 0x50 && head[1] === 0x4b)) {
+        showToast('Mengekstrak EPUB...');
+        const html = await extractEpubHtml(buf, cleanTitle);
+        const bookObj = {
+          id: 'book-' + Date.now() + Math.random().toString(36).slice(2, 6),
+          title: cleanTitle,
+          format: 'EPUB',
+          html,
+          page: 0
+        };
+        await saveBookToDB(bookObj);
+        state.books.unshift(bookObj);
+        loadBookIntoReader(bookObj, false);
+        showToast('EPUB berhasil dibuka');
+      } else {
+        const text = new TextDecoder('utf-8').decode(buf);
+        const html = `<h2>${escapeHtml(cleanTitle)}</h2>` +
+          text.split(/
+{2,}/).map(p => `<p>${escapeHtml(p.trim())}</p>`).join('');
+        const bookObj = {
+          id: 'book-' + Date.now() + Math.random().toString(36).slice(2, 6),
+          title: cleanTitle,
+          format: 'TXT',
+          html,
+          page: 0
+        };
+        await saveBookToDB(bookObj);
+        state.books.unshift(bookObj);
+        loadBookIntoReader(bookObj, false);
+        showToast('File teks berhasil dibuka');
+      }
+    }
+    renderLibraryList();
+  }
+
+  async function loadBookIntoReader(book, preferPdfCanvas = false) {
+    state.activeBook = book;
+    el.titleBar.textContent = book.title;
+    el.footerName.textContent = book.title;
+    el.columns.innerHTML = book.html;
+    state.currentPage = book.page || 0;
+
+    if (book.pdfData) {
+      el.btnPdfMode.style.display = 'inline-flex';
+      if (!state.pdfDoc || state.pdfRawBytes !== book.pdfData) {
+        try {
+          const pdfjs = await ensurePdfJs();
+          state.pdfRawBytes = book.pdfData;
+          state.pdfDoc = await pdfjs.getDocument({ data: new Uint8Array(book.pdfData) }).promise;
+          state.pdfTotalPages = state.pdfDoc.numPages;
+          state.pdfPageNum = 1;
+        } catch (e) {}
+      }
+    } else {
+      state.pdfDoc = null;
+      el.btnPdfMode.style.display = 'none';
+      el.btnOcr.style.display = 'none';
+      el.btnPdfZoom.style.display = 'none';
+    }
+
+    if (preferPdfCanvas && state.pdfDoc) {
+      switchReaderDisplayMode('canvas');
+    } else {
+      switchReaderDisplayMode('reflow');
+    }
+  }
+
+  function renderLibraryList() {
+    el.libraryList.innerHTML = '';
+    state.books.forEach(book => {
+      const item = document.createElement('div');
+      item.className = 'book-item';
+
+      const meta = document.createElement('div');
+      meta.className = 'book-meta';
+      meta.innerHTML = `<div class="book-name">${escapeHtml(book.title)}</div>
+        <div class="book-sub">${book.format || 'BOOK'} • Ketuk untuk membaca</div>`;
+      meta.onclick = () => {
+        el.modalLib.classList.remove('open');
+        loadBookIntoReader(book, book.format === 'PDF SCAN');
+      };
+
+      item.appendChild(meta);
+
+      if (book.id !== DEFAULT_BOOK.id) {
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn';
+        delBtn.textContent = 'Hapus';
+        delBtn.onclick = async () => {
+          await deleteBookFromDB(book.id);
+          state.books = state.books.filter(b => b.id !== book.id);
+          renderLibraryList();
+        };
+        item.appendChild(delBtn);
+      }
+
+      el.libraryList.appendChild(item);
+    });
+  }
+
+  // OCR Current PDF Canvas Page
+  async function runOcrOnCurrentPage() {
+    if (!state.pdfDoc || state.pdfMode !== 'canvas') return;
+    showToast('Memuat mesin OCR (Indonesia & Inggris)...');
+    try {
+      const Tesseract = await ensureTesseract();
+      showToast(`Memindai teks halaman ${state.pdfPageNum}...`);
+      const res = await Tesseract.recognize(el.pdfCanvas, 'ind+eng');
+      const text = (res.data && res.data.text || '').trim();
+      if (!text) {
+        showToast('Tidak ada teks yang terbaca pada halaman ini');
+        return;
+      }
+      el.columns.innerHTML = `<h3>Hasil OCR — Halaman ${state.pdfPageNum}</h3>` +
+        text.split(/
+{2,}/).map(p => `<p>${escapeHtml(p.trim())}</p>`).join('');
+      state.currentPage = 0;
+      switchReaderDisplayMode('reflow');
+      showToast('OCR selesai! Teks diubah ke mode Kindle');
+    } catch (e) {
+      showToast('Gagal menjalankan OCR (pastikan koneksi aktif)');
+    }
+  }
+
+  // Navigation Handlers
+  function nextPage() {
+    if (state.pdfMode === 'canvas' && state.pdfDoc) {
+      if (state.pdfPageNum < state.pdfTotalPages) renderPdfCanvasPage(state.pdfPageNum + 1);
+    } else {
+      if (state.currentPage < state.totalPages - 1) goToReflowPage(state.currentPage + 1, true);
+    }
+  }
+  function prevPage() {
+    if (state.pdfMode === 'canvas' && state.pdfDoc) {
+      if (state.pdfPageNum > 1) renderPdfCanvasPage(state.pdfPageNum - 1);
+    } else {
+      if (state.currentPage > 0) goToReflowPage(state.currentPage - 1, true);
+    }
+  }
+  function toggleHud() {
+    state.hudVisible = !state.hudVisible;
+    el.topBar.classList.toggle('hidden-hud', !state.hudVisible);
+    el.bottomBar.classList.toggle('hidden-hud', !state.hudVisible);
+  }
+
+  // Event Bindings
+  document.getElementById('tap-right').onclick = nextPage;
+  document.getElementById('tap-left').onclick = prevPage;
+  document.getElementById('tap-center').onclick = toggleHud;
+  document.getElementById('btn-next-page').onclick = nextPage;
+  document.getElementById('btn-prev-page').onclick = prevPage;
+
+  el.pageSlider.oninput = (e) => {
+    const val = parseInt(e.target.value, 10) || 1;
+    if (state.pdfMode === 'canvas' && state.pdfDoc) {
+      renderPdfCanvasPage(val);
+    } else {
+      goToReflowPage(val - 1, false);
+    }
+  };
+
+  // Mode Pills (Quick Bar & Aa Modal)
+  document.querySelectorAll('.mode-pill').forEach(pill => {
+    pill.onclick = () => {
+      state.settings.theme = pill.getAttribute('data-theme');
+      saveSettings();
+      applyVisualSettings();
+    };
+  });
+
+  // Aa Settings Controls
+  document.getElementById('btn-open-aa').onclick = () => el.modalAa.classList.add('open');
+  document.getElementById('btn-close-aa').onclick = () => el.modalAa.classList.remove('open');
+  el.modalAa.onclick = (e) => { if (e.target === el.modalAa) el.modalAa.classList.remove('open'); };
+
+  document.getElementById('slider-dimmer').oninput = (e) => {
+    state.settings.dimmer = parseInt(e.target.value, 10) || 0;
+    saveSettings();
+    applyVisualSettings();
+  };
+  document.getElementById('slider-warm').oninput = (e) => {
+    state.settings.warm = parseInt(e.target.value, 10) || 0;
+    saveSettings();
+    applyVisualSettings();
+  };
+  document.getElementById('btn-font-inc').onclick = () => {
+    state.settings.fontSize = Math.min(30, state.settings.fontSize + 1);
+    saveSettings();
+    applyVisualSettings();
+  };
+  document.getElementById('btn-font-dec').onclick = () => {
+    state.settings.fontSize = Math.max(14, state.settings.fontSize - 1);
+    saveSettings();
+    applyVisualSettings();
+  };
+  document.getElementById('btn-lh-inc').onclick = () => {
+    state.settings.lineHeight = Math.min(2.2, +(state.settings.lineHeight + 0.1).toFixed(2));
+    saveSettings();
+    applyVisualSettings();
+  };
+  document.getElementById('btn-lh-dec').onclick = () => {
+    state.settings.lineHeight = Math.max(1.3, +(state.settings.lineHeight - 0.1).toFixed(2));
+    saveSettings();
+    applyVisualSettings();
+  };
+  document.querySelectorAll('.font-choice').forEach(btn => {
+    btn.onclick = () => {
+      state.settings.fontFamily = btn.getAttribute('data-font');
+      saveSettings();
+      applyVisualSettings();
+    };
+  });
+
+  // Library & Browse File Controls
+  document.getElementById('btn-open-library').onclick = () => {
+    renderLibraryList();
+    el.modalLib.classList.add('open');
+  };
+  document.getElementById('btn-close-library').onclick = () => el.modalLib.classList.remove('open');
+  el.modalLib.onclick = (e) => { if (e.target === el.modalLib) el.modalLib.classList.remove('open'); };
+
+  const inputTyped = document.getElementById('file-input-typed');
+  const inputAny = document.getElementById('file-input-any');
+  document.getElementById('btn-quick-browse').onclick = () => inputTyped.click();
+  document.getElementById('btn-browse-typed').onclick = () => inputTyped.click();
+  document.getElementById('btn-browse-any').onclick = () => inputAny.click();
+
+  inputTyped.onchange = (e) => { handleFiles(e.target.files); e.target.value = ''; };
+  inputAny.onchange = (e) => { handleFiles(e.target.files); e.target.value = ''; };
+
+  // PDF Mode Switch, Zoom & OCR
+  el.btnPdfMode.onclick = () => {
+    switchReaderDisplayMode(state.pdfMode === 'reflow' ? 'canvas' : 'reflow');
+  };
+  el.btnPdfZoom.onclick = () => {
+    const levels = [1.0, 1.35, 1.75, 2.2];
+    const nextIdx = (levels.indexOf(state.pdfZoom) + 1) % levels.length;
+    state.pdfZoom = levels[nextIdx];
+    el.btnPdfZoom.textContent = Math.round(state.pdfZoom * 100) + '%';
+    renderPdfCanvasPage(state.pdfPageNum);
+  };
+  el.btnOcr.onclick = runOcrOnCurrentPage;
+
+  // Swipe Gestures
+  let touchStartX = 0;
+  el.readerStage = document.getElementById('reader-stage');
+  el.readerStage.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) touchStartX = e.touches[0].clientX;
+  }, { passive: true });
+  el.readerStage.addEventListener('touchend', (e) => {
+    if (e.changedTouches.length === 1) {
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(dx) > 48) {
+        if (dx < 0) nextPage();
+        else prevPage();
+      }
+    }
+  }, { passive: true });
+
+  window.addEventListener('resize', () => {
+    if (state.pdfMode === 'reflow') recalculatePagination();
+  });
+
+  // Immediate Boot
+  loadSavedSettings();
+  el.columns.innerHTML = DEFAULT_BOOK.html;
+  applyVisualSettings();
+
+  loadBooksFromDB().then(saved => {
+    if (saved && saved.length > 0) {
+      state.books = [...saved.reverse(), DEFAULT_BOOK];
+      renderLibraryList();
+    }
+  });
+})();
+</script>
+</body>
+</html>

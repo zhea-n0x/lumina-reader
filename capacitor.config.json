@@ -1,0 +1,8 @@
+{
+  "appId": "com.adamfirdaus.luminaoled",
+  "appName": "Lumina OLED Reader",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#000000"
+  }
+}
